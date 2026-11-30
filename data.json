@@ -896,7 +896,7 @@
   "propertyArea": 82,
   "propertyNote": "byt po kompletní rekonstrukci, 82 m², Trutnov – Krýblice"
  },
- "_rev": "2026-11-30T16:40:53.293Z",
+ "_rev": "2026-11-30T16:42:06.856Z",
  "electricity": {
   "meta": {
    "supplier": "Centropol Energy",
@@ -1425,6 +1425,20 @@
     "name": "Hypotéka",
     "amount": 15728,
     "cat": "Bydlení",
+    "from": "2026-12-14"
+   },
+   {
+    "id": "mx3hw0vkb01e",
+    "name": "Energie",
+    "amount": 6441,
+    "cat": "Bydlení",
+    "from": "2026-12-14"
+   },
+   {
+    "id": "mx3hx66gmbql",
+    "name": "Dobrý anděl",
+    "amount": 200,
+    "cat": "Dary",
     "from": "2026-12-14"
    }
   ],
