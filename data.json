@@ -896,7 +896,7 @@
   "propertyArea": 82,
   "propertyNote": "byt po kompletní rekonstrukci, 82 m², Trutnov – Krýblice"
  },
- "_rev": "2026-11-30T16:44:40.317Z",
+ "_rev": "2026-12-01T09:43:17.131Z",
  "electricity": {
   "meta": {
    "supplier": "Centropol Energy",
@@ -1368,6 +1368,13 @@
     "amount": 789,
     "cat": "Oblečení",
     "note": "Maťa zimní"
+   },
+   {
+    "id": "mx4ieemihsuw",
+    "date": "2026-12-01",
+    "amount": 2000,
+    "cat": "Pojišťovna",
+    "inc": true
    }
   ],
   "recurring": [
@@ -1467,6 +1474,13 @@
     "name": "Netflix",
     "amount": 419,
     "cat": "TV",
+    "from": "2026-12-02"
+   },
+   {
+    "id": "mx3i0vnkndtr",
+    "name": "Rohlik",
+    "amount": 199,
+    "cat": "Předplatné",
     "from": "2026-12-02"
    }
   ],
