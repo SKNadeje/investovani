@@ -1106,4 +1106,213 @@ function elForm(){
   const today = iso(Date.now()), L = (l,i) => `<label>${l}${i}</label>`, n_ = (id,l) => L(l,`<input type="number" step="0.01" id="${id}">`), d_ = (id,l,v) => L(l,`<input type="date" id="${id}" value="${v===undefined?today:v}">`);
   return `<button class="x" onclick="$('dlg').close()">Zavřít</button><h2>Elektřina: přidat údaje</h2>
   <h3 class="h3">Stav elektroměru</h3><p class="hint" style="margin:0 0 6px">Datum je den, kdy jsi stav odečetl (ráno). Spotřeba se počítá od tohoto dne.</p><div class="ctl">${d_("e_rd","Datum")}${n_("e_rv","Stav VT / celkem (kWh)")}${n_("e_rn","Stav NT (kWh, volitelné)")}</div><button class="btn" id="e_addR">Přidat stav</button>
-  <h3 class="h3">Tarif</h3><div class="ctl">${d_("e_td","Platný od")}${n_("e_tk","Cena VT / jednotarif (Kč/kWh)")}${n_("e_tn","Cena NT (Kč/kWh, volitelné)")}${n_("e_tm","Stálé platby (Kč/měsíc)")}</div><details style="margin:8px 0"><summary>Nebo rozpis z vyúčtování (ceny bez DPH, spočítá se samo)</summary>
+  <h3 class="h3">Tarif</h3><div class="ctl">${d_("e_td","Platný od")}${n_("e_tk","Cena VT / jednotarif (Kč/kWh)")}${n_("e_tn","Cena NT (Kč/kWh, volitelné)")}${n_("e_tm","Stálé platby (Kč/měsíc)")}</div><details style="margin:8px 0"><summary>Nebo rozpis z vyúčtování (ceny bez DPH, spočítá se samo)</summary><div class="ctl">${n_("e_bs","Silová elektřina (Kč/MWh)")}${n_("e_bd","Sleva (%)")}${n_("e_bdi","Distribuce (Kč/MWh)")}${n_("e_bp","POZE (Kč/MWh)")}${n_("e_bss","Systémové služby (Kč/MWh)")}${n_("e_bt","Daň z elektřiny (Kč/MWh)")}${n_("e_bpl","Stálý plat (Kč/měsíc)")}${n_("e_bj","Jistič (Kč/měsíc)")}${n_("e_bn","Nesíťová infrastruktura (Kč/měsíc)")}${L("DPH (%)",`<input type="number" step="0.1" id="e_bv" value="21">`)}</div></details><button class="btn" id="e_addT">Přidat tarif</button>
+  <h3 class="h3">Vyúčtování</h3><div class="ctl">${d_("e_sf","Období od","")}${d_("e_st","Období do")}${n_("e_sk","Spotřeba (kWh)")}${n_("e_sc","Vyúčtováno (Kč)")}${n_("e_sp","Zaplacené zálohy (Kč)")}${n_("e_sv","Stav elektroměru na konci (volitelné)")}</div><button class="btn" id="e_addS">Přidat vyúčtování</button>
+  <p class="hint" id="elOut"></p>${tokDetails()}<p class="hint">Ceny zadávej včetně DPH a všech složek (silová elektřina, distribuce, daň).</p>${(DATA.electricity&&(DATA.electricity.readings||[]).some(r=>r.date==="2025-02-04"))?"":`<h3 class="h3">Import</h3><button class="btn" id="e_seed">Načíst vyúčtování Centropol 2025–2026</button><p class="hint">Vloží stavy elektroměru, tarify a obě vyúčtování z PDF, která jsi mi poslal.</p>`}`;
+}
+function elBind(){
+  tokBind(openElEdit);
+  if ($("e_seed")) $("e_seed").onclick = elImportSeed;
+  const v = id => { const x = $(id); return x && x.value !== "" ? x.value : null; }, n = id => { const x = v(id); return x == null ? null : +x; }, out = () => $("elOut");
+  $("e_addR").onclick = () => { const d = v("e_rd"), val = n("e_rv"); if (!d || val == null) { out().textContent = "Doplň datum a stav."; return; }
+    const N = elClone(), o = { date:d, v:val }, nt = n("e_rn"); if (nt != null) o.nt = nt;
+    N.electricity.readings = N.electricity.readings.filter(r=>r.date !== d).concat([o]).sort((a,b)=>a.date.localeCompare(b.date)); saveData(N,out()); };
+  $("e_addT").onclick = () => { const d = v("e_td"); let k = n("e_tk"), m = n("e_tm") || 0, parts = null, nt = n("e_tn");
+    if (n("e_bs") != null) { const z = x => n(x) || 0, dph = 1+(n("e_bv") != null ? n("e_bv") : 21)/100;
+      k = Math.round((n("e_bs")*(1-z("e_bd")/100) + z("e_bdi") + z("e_bp") + z("e_bss") + z("e_bt"))/1000*dph*1e4)/1e4; m = Math.round((z("e_bpl")+z("e_bj")+z("e_bn"))*dph*100)/100;
+      parts = { silova:n("e_bs"), sleva:z("e_bd"), dist:z("e_bdi"), poze:z("e_bp"), sys:z("e_bss"), dan:z("e_bt"), plat:z("e_bpl"), jistic:z("e_bj"), infra:z("e_bn"), dph:n("e_bv") != null ? n("e_bv") : 21 }; }
+    if (!d || k == null) { out().textContent = "Doplň datum a cenu za kWh (nebo rozpis)."; return; }
+    const N = elClone(), o = { from:d, kwh:k, monthly:m }; if (nt != null) o.kwhNT = nt; if (parts) o.parts = parts;
+    N.electricity.tariffs = N.electricity.tariffs.filter(t=>t.from !== d).concat([o]).sort((a,b)=>a.from.localeCompare(b.from)); saveData(N,out()); };
+  $("e_addS").onclick = () => { const f = v("e_sf"), t = v("e_st"), kwh = n("e_sk"), c = n("e_sc"); if (!f || !t || kwh == null || c == null) { out().textContent = "Doplň období, spotřebu a vyúčtovanou částku."; return; }
+    const N = elClone(), o = { from:f, to:t, kwh, cost:c }, p = n("e_sp"), ev = n("e_sv"); if (p != null) o.paid = p;
+    N.electricity.statements = N.electricity.statements.filter(x=>!(x.from === f && x.to === t)).concat([o]).sort((a,b)=>a.to.localeCompare(b.to));
+    if (ev != null && !N.electricity.readings.some(r=>r.date === t)) N.electricity.readings = N.electricity.readings.concat([{date:t,v:ev}]).sort((a,b)=>a.date.localeCompare(b.date));
+    saveData(N,out()); };
+}
+function openElEdit(){ openDlg(elForm(),elBind); elRender(); }
+/* ============ Náklady ============ */
+const NK_CATS = ["Bydlení","Energie","Jídlo","Doprava","Auto","Zdraví","Zábava","Oblečení","Děti","Pojištění","Předplatné","Dovolená","Dárky","Ostatní"];
+const NK_COL = ["#a67f2e","#2a8c82","#5b5fa8","#c0563a","#4f8f5b","#8a6bb5","#d19a3d","#3f7fb0","#b8607a","#6d7b88","#7aa05a","#c27c5a","#9a8f3d","#8d9aa6"];
+const NK_INC = ["Výplata","Přivýdělek","Dávky a příspěvky","Úroky a výnosy","Dárek","Ostatní příjem"];
+const NK_M = ["led","úno","bře","dub","kvě","čvn","čvc","srp","zář","říj","lis","pro"];
+let nkCharts = []; const NK = { year:null, month:"", cat:"", view:"cat" };
+const nkToday = () => { const d = new Date(); return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate()); };
+const nkId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const nkCol = c => { const i = NK_CATS.indexOf(c); if (i >= 0) return NK_COL[i]; let h = 0; for (const ch of String(c)) h = (h*31+ch.charCodeAt(0))>>>0; return NK_COL[h%NK_COL.length]; };
+const nkDate = d => new Date(d+"T00:00:00").toLocaleDateString("cs-CZ",{day:"numeric",month:"numeric",year:"numeric"});
+const nkMonthName = k => { const [y,m] = k.split("-"); return new Date(+y,+m-1,1).toLocaleDateString("cs-CZ",{month:"long",year:"numeric"}); };
+function nkClone(){ const N = JSON.parse(JSON.stringify(DATA)); N.expenses = N.expenses || {}; N.expenses.items = N.expenses.items || []; N.expenses.recurring = N.expenses.recurring || []; return N; }
+function nkAll(inc){
+  const X = DATA.expenses || {}, F = x => !!x.inc === !!inc, out = (X.items||[]).filter(x=>x && x.date && x.amount!=null && F(x)).map(x=>({ ...x, cat:x.cat||"Ostatní" })), now = new Date(), cy = now.getFullYear(), cmi = now.getMonth();
+  (X.recurring||[]).forEach(r=>{ if (!r.from || r.amount==null || !F(r)) return; const s = new Date(r.from+"T00:00:00"), sd = s.getDate(); let y = s.getFullYear(), m = s.getMonth();
+    const end = r.to ? new Date(r.to+"T00:00:00") : null;
+    while (y < cy || (y === cy && m <= cmi)) { const day = Math.min(sd, dim(y,m)), ds = y+"-"+pad2(m+1)+"-"+pad2(day);
+      if (end && ds > r.to) break; out.push({ id:"r_"+r.id+"_"+ds, date:ds, amount:+r.amount, cat:r.cat||"Ostatní", note:r.name||"", rec:r.id }); m++; if (m > 11) { m = 0; y++; } } });
+  return out;
+}
+function nakRender(){
+  if (!$("nkK")) return;
+  nkCharts.forEach(c=>c.destroy()); nkCharts = [];
+  const all = nkAll(), allI = nkAll(true), U = all.concat(allI), adm = isUnlocked(), X = DATA.expenses || {}, budget = +X.budget || 0, now = new Date(), cy = now.getFullYear(), cm = cy+"-"+pad2(now.getMonth()+1);
+  $("sec-nak").classList.toggle("empty",!U.length);
+  document.querySelectorAll("#sec-nak [data-adm]").forEach(e=>e.style.display = adm ? "" : "none");
+  if (!U.length) { $("nkK").innerHTML = `<div class="card" style="grid-column:1/-1">Zatím tu nejsou žádné výdaje. Klikni nahoře na <b>Přidat výdaj</b> (heslo), zadej první výdaj nebo pravidelnou platbu a objeví se tabulky a grafy.</div>`; $("nkSub").textContent = ""; return; }
+  const years = [...new Set(U.map(x=>+x.date.slice(0,4)))].sort((a,b)=>b-a);
+  if (NK.year == null || !years.includes(NK.year)) NK.year = years.includes(cy) ? cy : years[0];
+  const Y = NK.year, first = U.reduce((m,x)=>x.date<m?x.date:m,U[0].date).slice(0,7);
+  const nm = y => { const s = (+first.slice(0,4) === y) ? +first.slice(5,7) : 1, e = y === cy ? now.getMonth()+1 : 12; return Math.max(1,e-s+1); };
+  const sum = a => a.reduce((s,x)=>s+x.amount,0), inY = y => all.filter(x=>+x.date.slice(0,4) === y), inI = y => allI.filter(x=>+x.date.slice(0,4) === y);
+  const byM = {}; all.forEach(x=>{ const k = x.date.slice(0,7); byM[k] = (byM[k]||0)+x.amount; });
+  const catTot = {}; all.forEach(x=>catTot[x.cat] = (catTot[x.cat]||0)+x.amount);
+  const cats = Object.keys(catTot).sort((a,b)=>catTot[b]-catTot[a]);
+  const lastRec = U.filter(x=>!x.rec).reduce((m,x)=>x.date>m?x.date:m,""), last = new Date(now.getFullYear(),now.getMonth()-1,1), lm = last.getFullYear()+"-"+pad2(last.getMonth()+1);
+  $("nkSub").textContent = lastRec ? "Poslední zadaný výdaj: "+nkDate(lastRec) : "";
+  // KPI
+  const cmT = byM[cm]||0, lmT = byM[lm]||0, d = lmT ? (cmT/lmT-1)*100 : null, yT = sum(inY(Y)), yAvg = yT/nm(Y);
+  const s12 = Object.keys(byM).filter(k=>k > (cy-1)+"-"+pad2(now.getMonth()+1) && k <= cm), n12 = Math.max(1,Math.min(12,(now.getFullYear()-+first.slice(0,4))*12+now.getMonth()-(+first.slice(5,7)-1)+1));
+  const topC = Object.entries(inY(Y).reduce((o,x)=>(o[x.cat]=(o[x.cat]||0)+x.amount,o),{})).sort((a,b)=>b[1]-a[1])[0];
+  const kc = (l,v,sub) => `<div class="kpi"><span>${l}</span><b>${v}</b>${sub?`<div class="hint" style="margin:3px 0 0">${sub}</div>`:""}</div>`;
+  const rem = budget-cmT, bp = budget ? Math.min(100,cmT/budget*100) : 0;
+  const byI = {}; allI.forEach(x=>{ const k = x.date.slice(0,7); byI[k] = (byI[k]||0)+x.amount; });
+  const cmI = byI[cm]||0, cmB = cmI-cmT, yI = sum(inI(Y)), yB = yI-yT, hasI = allI.length > 0;
+  const incK = hasI ? kc("Příjem tento měsíc",fmt(cmI),"Ø "+fmt(yI/nm(Y))+" měsíčně v roce "+Y)
+      + `<div class="kpi" style="border-color:color-mix(in srgb,var(--${cmB>=0?"up":"down"}) 45%,var(--line))"><span>Bilance tento měsíc</span><b class="${cmB>=0?"up":"down"}">${sg(cmB)}</b><div class="hint" style="margin:3px 0 0">${cmI>0?"míra úspor "+num(cmB/cmI*100,0)+" %":"bez příjmu"}</div></div>`
+    : kc("Příjmy","—","zadáš tlačítkem Přidat výdaj (typ Příjem)");
+  $("nkK").innerHTML = incK + kc("Výdaje tento měsíc",fmt(cmT),lmT ? `<span class="${d>0?"down":"up"}">${d>=0?"+":"−"}${num(Math.abs(d),0)} %</span> oproti minulému (${fmt(lmT)})` : "minulý měsíc bez záznamů")
+    + (budget ? `<div class="kpi"><span>Rozpočet na měsíc</span><b>${fmt(cmT)} <small style="font-weight:400;color:var(--mute)">/ ${fmt(budget)}</small></b><div class="bar" style="margin:8px 0 4px"><i style="width:${bp}%;${rem<0?"background:var(--down)":""}"></i></div><div class="hint" style="margin:0"><span class="${rem<0?"down":"up"}">${rem<0?"překročeno o "+fmt(-rem):"zbývá "+fmt(rem)}</span></div></div>` : kc("Rozpočet na měsíc","—","nastavíš pod heslem"))
+    + kc("Průměr za měsíc",fmt(sum(s12.map(k=>({amount:byM[k]})))/n12),"posledních "+n12+" měs.")
+    + (hasI ? `<div class="kpi"><span>Rok ${Y}: bilance</span><b class="${yB>=0?"up":"down"}">${sg(yB)}</b><div class="hint" style="margin:3px 0 0">příjem ${fmt(yI)}, výdaje ${fmt(yT)}${yI>0?", úspory "+num(yB/yI*100,0)+" %":""}</div></div>` : kc("Rok "+Y,fmt(yT),"Ø "+fmt(yAvg)+" měsíčně"))
+    + kc("Největší kategorie "+Y,topC ? topC[0] : "—",topC ? fmt(topC[1])+" ("+num(topC[1]/yT*100,0)+" %)" : "");
+  // přepínače
+  $("nkYear").innerHTML = years.map(y=>`<button data-k="${y}" class="${y===Y?"on":""}">${y}</button>`).join("");
+  $("nkView").innerHTML = [["cat","Výdaje podle kategorií"],["bal","Příjmy a výdaje"],["years","Porovnání let"]].map(([k,l])=>`<button data-k="${k}" class="${k===NK.view?"on":""}">${l}</button>`).join("");
+  $("nkYear").querySelectorAll("button").forEach(b=>b.onclick=()=>{ NK.year = +b.dataset.k; NK.month = ""; nakRender(); });
+  $("nkView").querySelectorAll("button").forEach(b=>b.onclick=()=>{ NK.view = b.dataset.k; nakRender(); });
+  // graf měsíců
+  const mk2 = cfg => { const c = new Chart($("nkChart"),cfg); nkCharts.push(c); };
+  const fm = c => c.dataset.label+": "+fmt(c.parsed.y);
+  if (NK.view === "cat") {
+    const ds = cats.map(c=>({ label:c, data:NK_M.map((_,i)=>sum(inY(Y).filter(x=>x.cat===c && +x.date.slice(5,7)===i+1))||null), backgroundColor:nkCol(c), stack:"s", borderWidth:0 }));
+    if (budget) ds.push({ type:"line", label:"Rozpočet", data:NK_M.map(()=>budget), borderColor:V("--ink"), borderDash:[5,4], pointRadius:0, borderWidth:1.5, order:0 });
+    mk2({ type:"bar", data:{labels:NK_M,datasets:ds}, options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:"index",intersect:false},
+      scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,border:{display:false},ticks:{callback:tick}}},
+      plugins:{legend:{position:"bottom"},tooltip:{callbacks:{label:fm,footer:it=>"Celkem: "+fmt(it.filter(i=>i.dataset.type!=="line").reduce((s,i)=>s+(i.parsed.y||0),0))}}} } });
+    $("nkNote").textContent = "Sloupce jsou výdaje v jednotlivých měsících roku "+Y+", barvy značí kategorie."+(budget?" Přerušovaná čára je měsíční rozpočet.":"");
+  } else if (NK.view === "bal") {
+    const mi = i => +Y === cy && i > now.getMonth(), iv = NK_M.map((_,i)=>mi(i)?null:(sum(inI(Y).filter(x=>+x.date.slice(5,7)===i+1))||0)), ev = NK_M.map((_,i)=>mi(i)?null:(sum(inY(Y).filter(x=>+x.date.slice(5,7)===i+1))||0));
+    let acc = 0; const cum = NK_M.map((_,i)=>mi(i)?null:(acc += iv[i]-ev[i]));
+    mk2({ type:"bar", data:{labels:NK_M,datasets:[
+      { type:"line", label:"Bilance od začátku roku", data:cum, borderColor:V("--ink"), backgroundColor:V("--ink"), borderWidth:2.5, pointRadius:3.5, tension:.25, spanGaps:true, order:0 },
+      { label:"Příjem", data:iv, backgroundColor:V("--up"), borderWidth:0, order:1 }, { label:"Výdaje", data:ev, backgroundColor:"#c0563a", borderWidth:0, order:1 }]},
+      options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:"index",intersect:false}, scales:{x:{grid:{display:false}},y:{border:{display:false},ticks:{callback:tick}}}, plugins:{legend:{position:"bottom"},tooltip:{callbacks:{label:fm}}} } });
+    $("nkNote").textContent = allI.length ? "Zelené sloupce jsou příjmy, červené výdaje, tmavá čára je součet bilance (příjem − výdaje) od ledna roku "+Y+"." : "Zatím nejsou zadané žádné příjmy. Přidej je tlačítkem Přidat výdaj (typ Příjem).";
+  } else {
+    const pal = ["#a67f2e","#2a8c82","#5b5fa8","#c0563a","#4f8f5b","#8a6bb5"];
+    const ds = years.slice().reverse().map((y,i)=>({ label:String(y), data:NK_M.map((_,mi)=>{ if (y===cy && mi>now.getMonth()) return null; const v = sum(inY(y).filter(x=>+x.date.slice(5,7)===mi+1)); return v||null; }), borderColor:y===Y?V("--ink"):pal[i%pal.length], backgroundColor:pal[i%pal.length], borderWidth:y===Y?3:1.8, pointRadius:y===Y?4:2.5, tension:.25, spanGaps:true }));
+    mk2({ type:"line", data:{labels:NK_M,datasets:ds}, options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:"index",intersect:false},
+      scales:{x:{grid:{display:false}},y:{border:{display:false},ticks:{callback:tick}}}, plugins:{legend:{position:"bottom"},tooltip:{callbacks:{label:fm}}} } });
+    $("nkNote").textContent = "Celkové měsíční výdaje v jednotlivých letech nad sebou. Rok "+Y+" je tmavou čarou.";
+  }
+  // kategorie (rok)
+  const yi = inY(Y), pri = inY(Y-1), ct = {}, cp = {}; yi.forEach(x=>ct[x.cat]=(ct[x.cat]||0)+x.amount); pri.forEach(x=>cp[x.cat]=(cp[x.cat]||0)+x.amount);
+  const cl = Object.keys(ct).sort((a,b)=>ct[b]-ct[a]);
+  { const c = new Chart($("nkPie"),{ type:"doughnut", data:{labels:cl,datasets:[{data:cl.map(k=>ct[k]),backgroundColor:cl.map(nkCol),borderWidth:2,borderColor:V("--card")}]}, options:{ responsive:true, maintainAspectRatio:false, cutout:"64%", plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.label+": "+fmt(c.parsed)+" ("+num(c.parsed/(yT||1)*100,0)+" %)"}}} } }); nkCharts.push(c); }
+  $("nkCatT").innerHTML = `<tr><th>Kategorie</th><th>Celkem ${Y}</th><th>Podíl</th><th>Ø měsíc</th><th>Oproti loni</th></tr>` + cl.map(k=>{ const a = ct[k]/nm(Y), p = pri.length ? (cp[k] ? cp[k]/nm(Y-1) : 0) : null;
+    const ch = p == null ? "—" : p ? `<span class="${a>p?"down":"up"}">${a>=p?"+":"−"}${num(Math.abs(a/p-1)*100,0)} %</span>` : "nové";
+    return `<tr><td><span class="dot" style="display:inline-block;background:${nkCol(k)};margin-right:8px"></span>${k}</td><td>${fmt(ct[k])}</td><td>${num(ct[k]/(yT||1)*100,0)} %</td><td>${fmt(a)}</td><td>${ch}</td></tr>`; }).join("");
+  // roční přehled
+  $("nkYT").innerHTML = `<tr><th>Rok</th><th>Příjem</th><th>Výdaje</th><th>Bilance</th><th>Ø výdaje / měs.</th><th>Nejdražší měsíc</th><th>Největší kategorie</th><th>Výdaje oproti loni</th></tr>` + years.map(y=>{
+    const a = inY(y), t = sum(a), it = sum(inI(y)), av = t/nm(y), mm = {}, cc = {}; a.forEach(x=>{ const k = x.date.slice(5,7); mm[k] = (mm[k]||0)+x.amount; cc[x.cat] = (cc[x.cat]||0)+x.amount; });
+    const mx = Object.entries(mm).sort((p,q)=>q[1]-p[1])[0], tc = Object.entries(cc).sort((p,q)=>q[1]-p[1])[0], pv = years.includes(y-1) && inY(y-1).length ? sum(inY(y-1))/nm(y-1) : null, bl = it-t;
+    return `<tr><td><b>${y}</b>${y===cy?` <span class="hint">(zatím ${nm(y)} měs.)</span>`:""}</td><td>${it?fmt(it):"—"}</td><td>${fmt(t)}</td><td>${it?`<span class="${cls(bl)}">${sg(bl)}</span>`:"—"}</td><td>${fmt(av)}</td><td>${mx?NK_M[+mx[0]-1]+" ("+fmt(mx[1])+")":"—"}</td><td>${tc?tc[0]+" ("+num(tc[1]/t*100,0)+" %)":"—"}</td><td>${pv && t ? `<span class="${av>pv?"down":"up"}">${av>=pv?"+":"−"}${num(Math.abs(av/pv-1)*100,1)} %</span> <span class="hint">měsíčně</span>` : "—"}</td></tr>`; }).join("");
+  // měsíční bilance
+  { const rowsB = []; for (let i = 0; i < 12; i++) { if (Y === cy && i > now.getMonth()) break; const ii = sum(inI(Y).filter(x=>+x.date.slice(5,7)===i+1)), ee = sum(inY(Y).filter(x=>+x.date.slice(5,7)===i+1)); if (ii || ee) rowsB.push([i,ii,ee]); }
+    const ti = sum(rowsB.map(r=>({amount:r[1]}))), te = sum(rowsB.map(r=>({amount:r[2]})));
+    $("nkBT").innerHTML = `<tr><th>Měsíc</th><th>Příjem</th><th>Výdaje</th><th>Bilance</th><th>Úspory</th></tr>` + rowsB.map(([i,ii,ee])=>`<tr><td>${NK_M[i]} ${Y}</td><td>${ii?fmt(ii):"—"}</td><td>${fmt(ee)}</td><td>${ii?`<span class="${cls(ii-ee)}">${sg(ii-ee)}</span>`:"—"}</td><td>${ii?num((ii-ee)/ii*100,0)+" %":"—"}</td></tr>`).join("") + (rowsB.length ? `<tr><td><b>Celkem ${Y}</b></td><td><b>${ti?fmt(ti):"—"}</b></td><td><b>${fmt(te)}</b></td><td>${ti?`<b class="${cls(ti-te)}">${sg(ti-te)}</b>`:"—"}</td><td>${ti?"<b>"+num((ti-te)/ti*100,0)+" %</b>":"—"}</td></tr>` : `<tr><td colspan="5" style="text-align:left;color:var(--mute)">Pro tento rok nejsou data.</td></tr>`); }
+  // pravidelné platby
+  const rec = (X.recurring||[]), ro = r => r.to && r.to < nkToday();
+  $("nkRT").innerHTML = rec.length ? `<tr><th>Platba</th><th>Typ / kategorie</th><th>Měsíčně</th><th>Od</th><th>Do</th>${adm?"<th></th>":""}</tr>` + rec.map(r=>`<tr style="${ro(r)?"opacity:.55":""}"><td>${r.name||"—"}</td><td>${r.inc?`<span class="up">příjem</span> · `:""}${r.cat||"Ostatní"}</td><td>${r.inc?`<span class="up">+${fmt(r.amount)}</span>`:fmt(r.amount)}</td><td>${nkDate(r.from)}</td><td>${r.to?nkDate(r.to):"trvá"}</td>${adm?`<td style="white-space:nowrap"><button class="rm" style="color:var(--mute)" data-nked="rec" data-id="${r.id}" title="Upravit">✎</button><button class="rm" data-nkdel="rec" data-id="${r.id}" title="Smazat">×</button></td>`:""}</tr>`).join("") : `<tr><td style="text-align:left;color:var(--mute)">Zatím žádné.</td></tr>`;
+  const act = rec.filter(r=>!ro(r)), aOut = sum(act.filter(r=>!r.inc)), aIn = sum(act.filter(r=>r.inc)); $("nkRn").textContent = act.length ? "Aktivní pravidelné platby měsíčně: výdaje "+fmt(aOut)+(aIn?", příjmy "+fmt(aIn)+", zbývá "+fmt(aIn-aOut):"")+". Počítají se do každého měsíce automaticky." : "Nájem, pojištění, předplatné i výplatu zadej jednou jako pravidelnou platbu, bude se započítávat každý měsíc.";
+  // seznam výdajů
+  const yAll = inY(Y).concat(inI(Y).map(x=>({...x,inc:true}))), monthsY = [...new Set(yAll.map(x=>x.date.slice(0,7)))].sort().reverse(), cl2 = [...new Set(yAll.map(x=>x.cat))].sort();
+  if (NK.month && !monthsY.includes(NK.month)) NK.month = ""; if (NK.cat && !cl2.includes(NK.cat)) NK.cat = "";
+  $("nkF").innerHTML = `<label>Měsíc<select id="nkFm"><option value="">celý rok ${Y}</option>${monthsY.map(m=>`<option value="${m}"${m===NK.month?" selected":""}>${nkMonthName(m)}</option>`).join("")}</select></label><label>Kategorie<select id="nkFc"><option value="">všechny</option>${cl2.map(c=>`<option${c===NK.cat?" selected":""}>${c}</option>`).join("")}</select></label>`;
+  $("nkFm").onchange = e => { NK.month = e.target.value; nakRender(); }; $("nkFc").onchange = e => { NK.cat = e.target.value; nakRender(); };
+  const rows = yAll.filter(x=>(!NK.month || x.date.startsWith(NK.month)) && (!NK.cat || x.cat === NK.cat)).sort((a,b)=>b.date.localeCompare(a.date) || b.amount-a.amount);
+  $("nkT").innerHTML = `<tr><th>Datum</th><th>Kategorie</th><th>Poznámka</th><th>Částka</th>${adm?"<th></th>":""}</tr>` + (rows.length ? rows.slice(0,300).map(x=>`<tr><td>${nkDate(x.date)}</td><td><span class="dot" style="display:inline-block;background:${nkCol(x.cat)};margin-right:8px"></span>${x.cat}</td><td style="text-align:left">${x.note||""}${x.rec?` <span class="hint">pravidelná</span>`:""}</td><td>${x.inc?`<span class="up">+${fmt(x.amount)}</span>`:fmt(x.amount)}</td>${adm?(x.rec?"<td></td>":`<td style="white-space:nowrap"><button class="rm" style="color:var(--mute)" data-nked="item" data-id="${x.id}" title="Upravit">✎</button><button class="rm" data-nkdel="item" data-id="${x.id}" title="Smazat">×</button></td>`):""}</tr>`).join("") : `<tr><td colspan="5" style="text-align:left;color:var(--mute)">Žádné výdaje podle filtru.</td></tr>`);
+  $("nkTn").textContent = rows.length ? "Zobrazeno "+Math.min(rows.length,300)+" z "+rows.length+" záznamů. Výdaje "+fmt(sum(rows.filter(x=>!x.inc)))+(rows.some(x=>x.inc)?", příjmy "+fmt(sum(rows.filter(x=>x.inc)))+".":".") : "";
+  document.querySelectorAll("#sec-nak [data-nkdel]").forEach(b=>b.onclick=()=>nkDelete(b.dataset.nkdel,b.dataset.id));
+  document.querySelectorAll("#sec-nak [data-nked]").forEach(b=>b.onclick=()=>openNakEdit(b.dataset.nked,b.dataset.id));
+}
+function nkDelete(kind,id){ const N = nkClone(), k = kind === "rec" ? "recurring" : "items"; N.expenses[k] = N.expenses[k].filter(x=>x.id !== id); saveData(N,$("nkMsg")); }
+function nkCats(){ const u = new Set(NK_CATS.concat(NK_INC)); const X = DATA.expenses || {}; (X.items||[]).forEach(x=>x.cat && u.add(x.cat)); (X.recurring||[]).forEach(x=>x.cat && u.add(x.cat)); return [...u]; }
+function nkForm(kind,item){
+  const L = (l,i) => `<label>${l}${i}</label>`, ed = !!item, it = item || {}, isRec = kind === "rec";
+  const dl = `<datalist id="nkCl">${nkCats().map(c=>`<option value="${c}">`).join("")}</datalist>`;
+  const tsel = (id,inc) => L("Typ",`<select id="${id}"><option value="out"${inc?"":" selected"}>Výdaj</option><option value="in"${inc?" selected":""}>Příjem</option></select>`);
+  const item_ = `<h3 class="h3">${ed&&!isRec?"Upravit záznam":"Výdaj nebo příjem"}</h3><div class="ctl">${tsel("n_t",!isRec&&it.inc)}${L("Datum",`<input type="date" id="n_d" value="${it.date||nkToday()}">`)}${L("Částka (Kč)",`<input type="number" step="0.01" min="0" id="n_a" value="${!isRec&&it.amount!=null?it.amount:""}">`)}${L("Kategorie / zdroj",`<input list="nkCl" id="n_c" value="${!isRec?(it.cat||""):""}" placeholder="např. Jídlo, Výplata">`)}${L("Poznámka",`<input id="n_n" value="${!isRec?(it.note||"").replace(/"/g,"&quot;"):""}" placeholder="volitelné">`)}</div><input type="hidden" id="n_id" value="${!isRec&&ed?it.id:""}"><button class="btn" id="n_add">${ed&&!isRec?"Uložit změnu":"Přidat výdaj"}</button>`;
+  const rec_ = `<h3 class="h3">${ed&&isRec?"Upravit pravidelnou platbu":"Pravidelná měsíční platba"}</h3><p class="hint" style="margin:0 0 6px">Nájem, hypotéka, pojištění, předplatné nebo výplata: zadáš jednou, počítá se každý měsíc od data „od“ (do data „do“, pokud je vyplněno).</p><div class="ctl">${tsel("r_t0",isRec&&it.inc)}${L("Název",`<input id="r_n" value="${isRec?(it.name||"").replace(/"/g,"&quot;"):""}">`)}${L("Částka měsíčně (Kč)",`<input type="number" step="0.01" min="0" id="r_a" value="${isRec&&it.amount!=null?it.amount:""}">`)}${L("Kategorie / zdroj",`<input list="nkCl" id="r_c" value="${isRec?(it.cat||""):""}">`)}${L("Od",`<input type="date" id="r_f" value="${isRec?(it.from||nkToday()):nkToday()}">`)}${L("Do (volitelné)",`<input type="date" id="r_t" value="${isRec?(it.to||""):""}">`)}</div><input type="hidden" id="r_id" value="${isRec&&ed?it.id:""}"><button class="btn" id="r_add">${ed&&isRec?"Uložit změnu":"Přidat pravidelnou platbu"}</button>`;
+  const rest = ed ? "" : `<h3 class="h3">Hromadné vložení</h3><details><summary>Vložit víc výdajů najednou</summary><p class="hint">Jeden výdaj na řádek: <code>datum; částka; kategorie; poznámka</code>, např. <code>3.11.2026; 450; Jídlo; Albert</code>. Příjem označ plusem před částkou: <code>1.11.2026; +45000; Výplata</code>. Funguje i vložení z Excelu (oddělené tabulátorem).</p><p class="hint" style="margin:6px 0"><label style="display:inline">Nebo vyber soubor (.txt, .csv): <input type="file" id="n_file" accept=".txt,.csv,text/plain"></label></p><textarea id="n_bulk" rows="5"></textarea><button class="btn" id="n_bulkGo" style="margin-top:6px">Vložit</button></details><h3 class="h3">Měsíční rozpočet</h3><div class="ctl">${L("Rozpočet na měsíc (Kč)",`<input type="number" min="0" step="100" id="n_bud" value="${(DATA.expenses&&DATA.expenses.budget)||""}">`)}</div><button class="btn" id="n_budGo">Uložit rozpočet</button>`;
+  return `<button class="x" onclick="$('dlg').close()">Zavřít</button><h2>Náklady: ${ed?"úprava":"přidat údaje"}</h2>${dl}${isRec&&ed?"":item_}${(!ed||isRec)?rec_:""}${rest}<p class="hint" id="nkOut"></p>${tokDetails()}`;
+}
+function nkBind(){
+  tokBind(openNakEdit);
+  const v = id => { const x = $(id); return x && x.value.trim() !== "" ? x.value.trim() : null; }, n = id => { const x = v(id); return x == null ? null : +x; }, out = () => $("nkOut");
+  if ($("n_add")) $("n_add").onclick = () => { const d = v("n_d"), a = n("n_a"); if (!d || a == null || !(a >= 0)) { out().textContent = "Doplň datum a částku."; return; }
+    const N = nkClone(), id = v("n_id"), inc = $("n_t").value === "in", o = { id:id || nkId(), date:d, amount:a, cat:v("n_c") || (inc ? "Výplata" : "Ostatní") }; if (inc) o.inc = true; if (v("n_n")) o.note = v("n_n");
+    N.expenses.items = id ? N.expenses.items.map(x=>x.id === id ? o : x) : N.expenses.items.concat([o]);
+    saveData(N,out()); if (!id) { $("n_a").value = ""; $("n_n").value = ""; $("n_a").focus(); } else setTimeout(()=>$("dlg").close(),600); };
+  if ($("r_add")) $("r_add").onclick = () => { const nm = v("r_n"), a = n("r_a"), f = v("r_f"); if (!nm || a == null || !f) { out().textContent = "Doplň název, částku a datum od."; return; }
+    const N = nkClone(), id = v("r_id"), inc = $("r_t0").value === "in", o = { id:id || nkId(), name:nm, amount:a, cat:v("r_c") || (inc ? "Výplata" : "Ostatní"), from:f }; if (inc) o.inc = true; if (v("r_t")) o.to = v("r_t");
+    N.expenses.recurring = id ? N.expenses.recurring.map(x=>x.id === id ? o : x) : N.expenses.recurring.concat([o]); saveData(N,out()); if (id) setTimeout(()=>$("dlg").close(),600); };
+  if ($("n_budGo")) $("n_budGo").onclick = () => { const N = nkClone(); N.expenses.budget = n("n_bud"); saveData(N,out()); };
+  if ($("n_file")) $("n_file").onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { $("n_bulk").value = String(r.result).replace(/^\uFEFF/,""); out().textContent = "Soubor načten ("+$("n_bulk").value.split(/\r?\n/).filter(l=>l.trim()).length+" řádků). Klikni na Vložit."; }; r.readAsText(f,"utf-8"); };
+  if ($("n_bulkGo")) $("n_bulkGo").onclick = () => { const lines = ($("n_bulk").value||"").split(/\r?\n/).map(s=>s.trim()).filter(Boolean), add = [], bad = [];
+    lines.forEach(l=>{ const p = l.split(/[;\t]/).map(s=>s.trim()); let d = p[0], m; if ((m = d.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/))) d = m[3]+"-"+pad2(+m[2])+"-"+pad2(+m[1]);
+      const raw = (p[1]||"").replace(/\s/g,""), isIn = raw.startsWith("+"), a = parseFloat(raw.replace(",",".")); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !isFinite(a)) { bad.push(l); return; }
+      const o = { id:nkId(), date:d, amount:a, cat:p[2] || (isIn ? "Výplata" : "Ostatní") }; if (isIn) o.inc = true; if (p.slice(3).join("; ")) o.note = p.slice(3).join("; "); add.push(o); });
+    if (!add.length) { out().textContent = "Nenašel jsem žádný platný řádek."; return; }
+    const N = nkClone(), key = o => [o.date,(+o.amount).toFixed(2),o.cat,o.note||"",o.inc?1:0].join("|"), have = {}; let dup = 0;
+    N.expenses.items.forEach(o=>{ const k = key(o); have[k] = (have[k]||0)+1; });
+    const fresh = add.filter(o=>{ const k = key(o); if (have[k] > 0) { have[k]--; dup++; return false; } return true; });
+    if (!fresh.length) { out().textContent = "Všech "+add.length+" řádků už v datech je (duplicity), nic jsem nepřidal."; return; }
+    N.expenses.items = N.expenses.items.concat(fresh); saveData(N,out()); $("n_bulk").value = bad.join("\n");
+    const nI = fresh.filter(o=>o.inc).length;
+    out().textContent = "Vloženo "+fresh.length+" záznamů ("+nI+" příjmů, "+(fresh.length-nI)+" výdajů)."+(dup?" Přeskočeno duplicit: "+dup+".":"")+(bad.length?" "+bad.length+" řádků se nepodařilo přečíst, nechal jsem je v poli.":""); };
+}
+function openNakEdit(kind,id){ let it = null; if (kind) { const X = DATA.expenses || {}; it = (kind === "rec" ? X.recurring : X.items || []).find(x=>x.id === id) || null; }
+  openDlg(nkForm(kind,it),nkBind); nakRender(); if (!it && $("n_a")) $("n_a").focus(); }
+function showSec(sec){
+  document.body.classList.toggle("sec-el",sec === "el"); document.body.classList.toggle("sec-nak",sec === "nak");
+  document.querySelectorAll("#topnav button").forEach(b=>b.classList.toggle("on",b.dataset.sec === sec));
+  $("h1").textContent = sec === "el" ? "Elektřina" : sec === "nak" ? "Náklady" : "Moje investice"; $("eyebrow").textContent = sec === "el" ? "Spotřeba a náklady" : sec === "nak" ? "Výdaje domácnosti" : "Osobní přehled";
+  try { sessionStorage.setItem("inv_sec",sec); } catch(e){}
+  window.scrollTo({top:0});
+  requestAnimationFrame(()=>{ [...charts,...nkCharts,mktChart,projChart,mortChart,elChart].forEach(c=>c && c.resize && c.resize()); });
+}
+
+async function init(){
+  try { DATA = pickData(await getJSON("data.json",{cache:"no-store"})); }
+  catch(e){ const why = e && e.message ? "Soubor je poškozený (neplatný JSON): "+e.message : "Soubor data.json se nenašel nebo se nepodařilo stáhnout."; document.body.innerHTML = "<main><h1>Nelze načíst data.json</h1><p class='sub'>"+why+" Na GitHub Pages musí být data.json vedle index.html. Lokálně spusť <code>python -m http.server</code> a otevři localhost.</p></main>"; return; }
+  try { HIST = await getJSON("history.json",{cache:"no-store"}); } catch(e){}
+  try { const I = await getJSON("intraday.json",{cache:"no-store"}); if (!HIST) HIST = { daily:[] }; HIST.intraday = I.intraday || []; } catch(e){}
+  $("bRep").onclick = () => openDlg(reportHTML(),bindReport);
+  $("bUpd").onclick = () => isUnlocked() ? openEdit() : askPw();
+  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+  { const h = location.hash.slice(1); let t = ["prehled","trhy","kovy","plany","hypoteka"].includes(h) ? h : null; if (!t) { try { t = sessionStorage.getItem("inv_tab"); } catch(e){} } showTab(t || "prehled"); }
+  $("bElEdit").onclick = () => isUnlocked() ? openElEdit() : askPw(openElEdit);
+  $("bNakEdit").onclick = () => isUnlocked() ? openNakEdit() : askPw(openNakEdit);
+  document.querySelectorAll("#topnav button").forEach(b=>b.onclick=()=>showSec(b.dataset.sec));
+  elInit();
+  { const h = location.hash.slice(1); let sec = h === "elektrina" ? "el" : h === "naklady" ? "nak" : null; if (!sec) { try { sec = sessionStorage.getItem("inv_sec"); } catch(e){} } showSec(["el","nak"].includes(sec) ? sec : "inv"); }
+  $("pm").value = DATA.gg.monthly; $("tm").value = DATA.tax.dpsMonthly; $("td").value = DATA.tax.dipMonthly; $("te").value = DATA.tax.dipEmployerMonthly||0;
+  ["pm","pg"].forEach(id=>$(id).addEventListener("input",projUpdate));
+  ["tm","td","te","tr"].forEach(id=>$(id).addEventListener("input",taxUpdate));
+  mktInit(); liveLoad(); setup(); render(null);
+  loadPrices().then(render).then(liveStart).catch(()=>liveStart());
+}
+init().catch(e=>{ const d=document.createElement("div"); d.style.cssText="position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#fff3f0;border:1px solid #e0a090;border-radius:10px;padding:12px 14px;font:13px system-ui;color:#7a2a1a"; d.textContent="Chyba aplikace: "+(e&&e.message||e)+" (zkus Ctrl+F5; případně v 🔒 Úpravy dat smaž místní kopii)"; document.body.appendChild(d); });
+</script>
+</body>
+</html>
